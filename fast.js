@@ -127,5 +127,5 @@
     for (let d = 0; d < limit && d <= 20 && !over; d++) phase1(tw, fl, sl, d, -1);
     return [{ id: 'setup', moves: best[0] }, { id: 'finish', moves: best[1] }].filter(s => s.moves.length);
   }
-  G.FastCube = { solve, tables };
+  G.FastCube = { solve, tables, toCubie, CORNERS: CF, EDGES: EF };
 })(typeof window !== 'undefined' ? window : globalThis);

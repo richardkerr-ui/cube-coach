@@ -1,12 +1,12 @@
 {
 const $ = id => document.getElementById(id);
 const NAMES = { W: 'white', Y: 'yellow', R: 'red', O: 'orange', B: 'blue', G: 'green' };
-const RGB = { W: [235, 235, 235], Y: [235, 210, 40], R: [185, 25, 40], O: [250, 110, 35], B: [20, 80, 190], G: [20, 150, 75] };
 const LETTERS = Object.keys(NAMES), FACES = Cube.FACES;
 const CENTERS = { U: 'W', R: 'R', F: 'G', D: 'Y', L: 'O', B: 'B' };
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 const cube = new Cube3D($('cube'));
 let view = 'home', facelets = null, brush = 'W';
+const swatch = k => `<i class="sw" style="--c:${COLORS[k]}"></i>`;
 
 function say(id, text) { $(id).textContent = text || ''; $(id).hidden = !text; }
 function show(v) {
@@ -17,50 +17,10 @@ function show(v) {
   scrollTo(0, 0);
 }
 
-/* ---------- color reading ---------- */
-function lab([r, g, b]) {
-  const l = [r, g, b].map(c => (c /= 255) > .04045 ? ((c + .055) / 1.055) ** 2.4 : c / 12.92);
-  const f = t => t > .008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
-  const x = f((.4124 * l[0] + .3576 * l[1] + .1805 * l[2]) / .9505), y = f(.2126 * l[0] + .7152 * l[1] + .0722 * l[2]),
-    z = f((.0193 * l[0] + .1192 * l[1] + .9505 * l[2]) / 1.089);
-  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
-}
-// lightness counts less than hue: shadows change it most
-const dist = (a, b) => Math.hypot((a[0] - b[0]) * .5, a[1] - b[1], a[2] - b[2]);
-const REF = Object.fromEntries(LETTERS.map(k => [k, lab(RGB[k])]));
-const guess = rgb => { const c = lab(rgb); return LETTERS.reduce((a, b) => dist(c, REF[b]) < dist(c, REF[a]) ? b : a); };
-
-// The six centers define the colors; every color gets exactly nine stickers.
-function classify(samples) {
-  const labs = samples.map(lab), centers = FACES.map((_, i) => labs[i * 9 + 4]);
-  let best = null, cost = Infinity;
-  (function perm(done, left, c) {
-    if (c >= cost) return;
-    if (!left.length) { best = done; cost = c; return; }
-    for (const k of left) perm(done.concat(k), left.filter(q => q !== k), c + dist(centers[done.length], REF[k]));
-  })([], LETTERS, 0);
-  let means = centers, out;
-  for (let round = 0; round < 3; round++) {
-    out = Array(54).fill(-1); const room = Array(6).fill(8), pairs = [];
-    FACES.forEach((_, i) => { out[i * 9 + 4] = i; });
-    labs.forEach((c, i) => { if (i % 9 !== 4) means.forEach((m, k) => pairs.push([dist(c, m), i, k])); });
-    pairs.sort((a, b) => a[0] - b[0]);
-    for (const [, i, k] of pairs) if (out[i] < 0 && room[k]) { out[i] = k; room[k]--; }
-    means = means.map((_, k) => { const g = labs.filter((_, i) => out[i] === k); return [0, 1, 2].map(j => g.reduce((s, c) => s + c[j], 0) / 9); });
-  }
-  return out.map(k => best[k]);
-}
-
 /* ---------- scanning ---------- */
-const SCAN = [
-  { f: 'F', name: 'Front', rx: 0, ry: 0, hint: () => 'Hold the cube with any side facing the camera and fill the grid. This side is your front. Remember which side is on top.' },
-  { f: 'R', name: 'Right', rx: 0, ry: -90, hint: () => 'Keep the same side on top. Turn the cube so its right side faces the camera.' },
-  { f: 'B', name: 'Back', rx: 0, ry: -180, hint: () => 'Same side on top. Turn it the same way again to show the back.' },
-  { f: 'L', name: 'Left', rx: 0, ry: -270, hint: () => 'Same side on top. Turn it the same way once more to show the left side.' },
-  { f: 'U', name: 'Top', rx: -90, ry: -360, hint: c => `Bring the ${c} front back around, then tip the top toward the camera. The ${c} side should now point at the floor.` },
-  { f: 'D', name: 'Bottom', rx: 90, ry: -360, hint: c => `Bring the ${c} front back around, then tip the bottom toward the camera. The ${c} side should now point at the ceiling.` },
-];
-let scans = {}, at = 0, mode = 'camera', stream = null, mirror = false, photo = null, pan = [0, 0], cells = null, loop = 0;
+const SEQ = ['W', 'G', 'R', 'B', 'O', 'Y'];
+let scans = {}, want = 'W', mode = 'camera', stream = null, mirror = false, photo = null, pan = [0, 0], cells = null, loop = 0;
+let rough = 0, last = null, still = 0, rest = 0; // for automatic capture
 const canvas = $('view'), ctx = canvas.getContext('2d', { willReadFrequently: true });
 const video = Object.assign(document.createElement('video'), { muted: true, playsInline: true });
 $('grid').innerHTML = '<i></i>'.repeat(9);
@@ -80,7 +40,7 @@ async function startCamera() {
   } catch (e) {
     if (view !== 'scan') return;
     stopCamera(); setMode('photo');
-    say('scanMsg', "The camera isn't available here, so use photos. Take one of each side and line it up with the grid.");
+    say('scanMsg', "The camera isn't available here, so use photos. Take one of each side.");
   }
 }
 let lastRead = 0;
@@ -88,7 +48,7 @@ function tick(now = 0) {
   if (!stream) return;
   loop = requestAnimationFrame(tick);
   if (now - lastRead < 80 || !video.videoWidth) return;
-  lastRead = now; draw();
+  lastRead = now; draw(); watch(now);
 }
 function draw() {
   const src = mode === 'camera' ? video : photo;
@@ -100,49 +60,81 @@ function draw() {
     if (mode === 'photo') pan = [Math.max(-lim(w), Math.min(lim(w), pan[0])), Math.max(-lim(h), Math.min(lim(h), pan[1]))];
     const [px, py] = mode === 'photo' ? pan : [0, 0];
     ctx.save(); ctx.translate(N / 2 + px, N / 2 + py); ctx.scale(flip ? -k : k, k); ctx.drawImage(src, -w / 2, -h / 2); ctx.restore();
-    const cell = N / 4, r = Math.round(cell * .18), seen = [];
+    const cell = N / 4, r = Math.round(cell * .2), seen = [];
+    rough = 0;
     for (let i = 0; i < 9; i++) {
       const x = N / 8 + cell * (i % 3 + .5), y = N / 8 + cell * (Math.floor(i / 3) + .5);
-      const d = ctx.getImageData(x - r, y - r, 2 * r, 2 * r).data, sum = [0, 0, 0];
-      for (let j = 0; j < d.length; j += 4) for (let c = 0; c < 3; c++) sum[c] += d[j + c];
-      seen.push(sum.map(v => v / (d.length / 4)));
+      const d = ctx.getImageData(x - r, y - r, 2 * r, 2 * r).data, ch = [[], [], []];
+      for (let j = 0; j < d.length; j += 12) for (let c = 0; c < 3; c++) ch[c].push(d[j + c]);
+      // the middle value ignores glare and printed logos
+      seen.push(ch.map(v => { v.sort((a, b) => a - b); rough = Math.max(rough, v[Math.floor(v.length * .85)] - v[Math.floor(v.length * .15)]); return v[v.length >> 1]; }));
     }
-    [...$('grid').children].forEach((el, i) => el.style.setProperty('--c', COLORS[guess(seen[i])]));
     // on a mirrored preview the screen's left column is the cube's right column
     cells = seen.map((_, i) => seen[flip ? Math.floor(i / 3) * 3 + 2 - i % 3 : i]);
   } else {
     ctx.fillStyle = '#111'; ctx.fillRect(0, 0, N, N);
-    [...$('grid').children].forEach(el => el.style.removeProperty('--c'));
   }
   $('capture').disabled = !cells;
 }
+const gap = (a, b) => a.reduce((s, c, i) => s + Scan.dist(c, b[i]), 0) / 9;
+function sameSide(now) { // which captured side is this, at any angle?
+  return SEQ.find(k => { let v = scans[k] && scans[k].rgb.map(c => Scan.feature(c)); for (let n = 0; v && n < 4; n++, v = Scan.quarter(v)) if (gap(now, v) < 10) return true; });
+}
+// Captures by itself once a new side with the right center is held still.
+function watch(now) {
+  if (!cells || now < rest) return;
+  const f = cells.map(c => Scan.feature(c));
+  const moved = last ? cells.flat().reduce((s, v, i) => s + Math.abs(v - last[i]), 0) / 27 : 99;
+  still = moved < 6 && rough < 45 ? still + 1 : 0; last = cells.flat();
+  const spread = Math.max(...f.map(a => Math.max(...f.map(b => Scan.dist(a, b)))));
+  if (rough >= 45 || spread < 25) return live('Fill the grid with one side');
+  if (sameSide(f)) return live(`Now show ${NAMES[want]}`);
+  const tint = scans.W && Scan.tintOf(scans.W.rgb[4]);
+  if (!Scan.plausible(cells[4], want, tint)) return live(`Looking for the ${NAMES[want]} center`);
+  live('Hold still');
+  // wait longer when only two colors show, in case it isn't a cube
+  if (still >= (new Set(cells.map(Scan.guess)).size > 2 ? 6 : 14)) take();
+}
+function live(t) { if ($('live').textContent !== t) $('live').textContent = t; $('live').hidden = !t; }
 function setMode(m) {
-  mode = m; photo = null; pan = [0, 0]; $('zoom').value = 1;
-  $('pick').hidden = m === 'camera'; $('zoomRow').hidden = true;
-  $('swapMode').textContent = m === 'camera' ? 'Use photos instead' : 'Try the live camera';
+  mode = m; photo = null; pan = [0, 0]; $('zoom').value = 1; still = 0; last = null;
+  $('pick').hidden = m === 'camera'; $('zoomRow').hidden = true; live('');
+  $('capture').textContent = m === 'camera' ? 'Capture now' : 'Use this photo';
+  $('swapMode').textContent = m === 'camera' ? 'Use photos instead' : 'Use the live camera';
   if (m === 'photo') stopCamera();
   draw();
 }
 function scanStep() {
-  const s = SCAN[at], front = scans.F ? NAMES[guess(scans.F[4])] : 'first';
-  $('scanTitle').textContent = `${s.name} side, ${at + 1} of 6`;
-  $('scanHint').textContent = s.hint(front);
-  $('scanBack').textContent = at ? 'Redo last side' : 'Back';
-  cube.paint(FACES.flatMap(f => scans[f] ? scans[f].map(guess) : Array(9).fill('?')));
-  cube.look(s.rx * .8 - (s.rx ? 0 : 16), s.ry - 14, true);
+  $('scanTitle').innerHTML = `Show the side with the ${swatch(want)}<b>${NAMES[want]}</b> center`;
+  $('scanHint').textContent = mode === 'camera' ? 'Any way up is fine. Fill the grid and hold still.' : 'Any way up is fine.';
+  $('grid').style.setProperty('--want', COLORS[want]);
+  $('tray').innerHTML = SEQ.map(k => `<button id="side${k}" data-k="${k}" style="--c:${COLORS[k]}" class="${k === want ? 'now' : ''}" aria-label="${NAMES[k]} side${scans[k] ? ', done. Scan again' : ''}">${scans[k] ? `<img src="${scans[k].thumb}" alt="">` : ''}</button>`).join('');
   if (mode === 'photo') setMode('photo');
 }
-function beginScan(m) { scans = {}; at = 0; say('scanMsg'); show('scan'); setMode(m); scanStep(); if (m === 'camera') startCamera(); }
-
-$('capture').onclick = () => {
-  if (mode === 'camera') draw();
+function beginScan(m) { scans = {}; want = 'W'; say('scanMsg'); show('scan'); setMode(m); scanStep(); if (m === 'camera') startCamera(); }
+function thumb() {
+  const c = document.createElement('canvas'), N = canvas.width, x = c.getContext('2d'); c.width = c.height = 120;
+  if (mode === 'camera' && mirror) { x.translate(120, 0); x.scale(-1, 1); }
+  x.drawImage(canvas, N / 8, N / 8, N * .75, N * .75, 0, 0, 120, 120); return c.toDataURL('image/jpeg', .8);
+}
+function take() {
   if (!cells) return;
-  scans[SCAN[at].f] = cells; at++;
-  if (at < 6) return scanStep();
-  facelets = classify(FACES.flatMap(f => scans[f])); openReview();
-};
-$('scanBack').onclick = () => { if (!at) return goHome(); at--; delete scans[SCAN[at].f]; scanStep(); };
-$('swapMode').onclick = () => { say('scanMsg'); if (mode === 'camera') setMode('photo'); else { setMode('camera'); startCamera(); } };
+  scans[want] = { rgb: cells, thumb: thumb() };
+  still = 0; rest = performance.now() + 900; say('scanMsg');
+  const got = want; want = SEQ.find(k => !scans[k]);
+  if (!want) return finishScan();
+  scanStep(); live(`Got ${NAMES[got]}`);
+  $('finder').classList.remove('got'); void $('finder').offsetWidth; $('finder').classList.add('got');
+}
+function finishScan() {
+  const read = Scan.read(SEQ.map(k => scans[k].rgb), SEQ);
+  shot = read.colors;
+  if (read.cubes.length) openReady(read.cubes); else openReview("These sides don't fit together yet. Compare each picture with the colors beside it and fix any that differ.");
+}
+$('capture').onclick = () => { if (mode === 'camera') draw(); take(); };
+$('scanBack').onclick = () => goHome();
+$('tray').onclick = e => { const b = e.target.closest('button'); if (b) { want = b.dataset.k; delete scans[want]; still = 0; scanStep(); } };
+$('swapMode').onclick = () => { say('scanMsg'); if (mode === 'camera') { setMode('photo'); scanStep(); } else { setMode('camera'); scanStep(); startCamera(); } };
 $('file').onchange = async e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
@@ -173,8 +165,18 @@ const FACE_NAME = { U: 'Top', L: 'Left', F: 'Front', R: 'Right', B: 'Back', D: '
 $('palette').innerHTML = LETTERS.map(k => `<button id="paint${k}" data-k="${k}" style="--c:${COLORS[k]}" aria-label="${NAMES[k]}"></button>`).join('');
 $('net').innerHTML = Object.entries(NET).map(([f, [c, r]]) => `<div class="face" style="grid-column:${c};grid-row:${r}">` +
   Array.from({ length: 9 }, (_, i) => `<button data-i="${FACES.indexOf(f) * 9 + i}"></button>`).join('') + '</div>').join('');
+// After a scan, shot holds the colors side by side in SEQ order. By hand it is null and facelets is edited.
+let shot = null, cubes = [], pick = 0;
 function drawReview() {
   for (const b of $('palette').children) b.setAttribute('aria-pressed', b.dataset.k === brush);
+  document.body.classList.toggle('pics', !!shot);
+  $('net').hidden = !!shot; $('cards').hidden = !shot;
+  if (shot) {
+    $('cards').innerHTML = SEQ.map((k, s) => `<div class="card"><img src="${scans[k].thumb}" alt="Your ${NAMES[k]} side"><div class="face">` +
+      shot.slice(s * 9, s * 9 + 9).map((c, i) => `<button data-i="${s * 9 + i}" style="--c:${COLORS[c]}" aria-label="${NAMES[k]} side, sticker ${i + 1}, ${NAMES[c]}"></button>`).join('') +
+      `</div><button class="link" data-redo="${k}">Scan ${NAMES[k]} again</button></div>`).join('');
+    cube.paint(Array(54).fill('?')); return;
+  }
   for (const b of $('net').querySelectorAll('button')) {
     const i = +b.dataset.i, c = facelets[i];
     b.style.setProperty('--c', COLORS[c]);
@@ -182,40 +184,50 @@ function drawReview() {
   }
   cube.paint(facelets);
 }
-function openReview() { show('review'); say('reviewMsg'); cube.look(-28, -36, true); drawReview(); }
-$('palette').onclick = e => { if (e.target.dataset.k) { brush = e.target.dataset.k; drawReview(); } };
-$('net').onclick = e => { if (e.target.dataset.i) { facelets[+e.target.dataset.i] = brush; say('reviewMsg'); drawReview(); } };
-
-function trySolve(st) { try { return Cube.validate(st).length ? null : Cube.solve(st); } catch { return null; } }
-// A side held at the wrong angle, or left and right swapped, usually leaves one arrangement that works.
-function repair(st) {
-  const turnFace = a => [6, 3, 0, 7, 4, 1, 8, 5, 2].map(i => a[i]);
-  const faces = FACES.map((_, i) => { const v = [st.slice(i * 9, i * 9 + 9)]; while (v.length < 4) v.push(turnFace(v[v.length - 1])); return v; });
-  const found = new Map();
-  for (const order of [[0, 1, 2, 3, 4, 5], [0, 4, 2, 3, 1, 5]]) for (let n = 0; n < 4096; n++) {
-    const s = order.flatMap((f, i) => faces[f][(n >> (2 * i)) & 3]), id = s.join('');
-    if (!found.has(id) && trySolve(s)) { found.set(id, s); if (found.size > 1) return null; }
-  }
-  return found.size ? [...found.values()][0] : null;
+function openReview(msg) {
+  show('review'); say('reviewMsg', msg); cube.look(-28, -36, true);
+  $('reviewHelp').textContent = shot ? "Your picture is on the left and what I read is on the right. Pick a color, then tap any sticker that's wrong." : 'Pick a color, then tap the stickers. The 3D cube shows how the sides fold together.';
+  drawReview();
 }
+$('palette').onclick = e => { if (e.target.dataset.k) { brush = e.target.dataset.k; drawReview(); } };
+$('net').onclick = $('cards').onclick = e => {
+  const { i, redo } = e.target.dataset;
+  if (redo) { want = redo; delete scans[redo]; say('scanMsg'); show('scan'); setMode(mode); scanStep(); if (mode === 'camera') startCamera(); }
+  else if (i) { (shot || facelets)[+i] = brush; say('reviewMsg'); drawReview(); }
+};
+function trySolve(st) { try { return Cube.validate(st).length ? null : Cube.solve(st); } catch { return null; } }
 $('solve').onclick = () => {
-  const count = LETTERS.map(k => [k, facelets.filter(c => c === k).length]);
-  if (facelets.includes('?')) return say('reviewMsg', `${facelets.filter(c => c === '?').length} stickers still need a color.`);
-  const off = count.filter(c => c[1] !== 9);
-  if (off.length) return say('reviewMsg', 'Each color needs nine stickers. Right now: ' + off.map(([k, n]) => `${n} ${NAMES[k]}`).join(', ') + '.');
-  if (new Set(FACES.map((_, i) => facelets[i * 9 + 4])).size < 6) return say('reviewMsg', 'The six center stickers must all be different colors.');
-  let note = '';
-  if (!trySolve(facelets)) {
-    const fixed = repair(facelets);
-    if (!fixed) return say('reviewMsg', "These colors can't exist on a working cube. Compare each side with yours. If they all match, a corner or edge piece may have been twisted in place.");
-    facelets = fixed; note = 'One or more sides were scanned at a different angle, so I rotated them to fit. Check that the 3D cube matches yours before you start.';
-  }
-  openPlay(note);
+  const st = shot || facelets, many = k => st.filter(c => c === k).length;
+  if (many('?')) return say('reviewMsg', `${many('?')} stickers still need a color.`);
+  if (new Set([0, 1, 2, 3, 4, 5].map(i => st[i * 9 + 4])).size < 6) return say('reviewMsg', 'The six center stickers must all be different colors.');
+  const off = LETTERS.filter(k => many(k) !== 9);
+  if (off.length) return say('reviewMsg', 'Each color needs nine stickers. Right now: ' + off.map(k => `${many(k)} ${NAMES[k]}`).join(', ') + '.');
+  const found = !shot && trySolve(st) ? [st] : Scan.arrange(st);
+  if (!found.length) return say('reviewMsg', "These colors can't exist on a working cube, so at least one is still wrong. If every side matches yours, a corner or edge piece may have been twisted in place.");
+  openReady(found);
+};
+
+/* ---------- getting ready ---------- */
+function openReady(list, example) {
+  cubes = list.map(Scan.hold); pick = 0; show('ready'); cube.look(-28, -36, true);
+  $('differs').hidden = !!example; drawReady(example ? "This is an example cube, so there's nothing to match." : '');
+}
+function drawReady(note) {
+  facelets = cubes[pick]; cube.paint(facelets);
+  const top = facelets[4], front = facelets[22];
+  $('holdBox').innerHTML = `<p>${swatch(top)}<span><b>${NAMES[top]}</b> center on top</span></p><p>${swatch(front)}<span><b>${NAMES[front]}</b> center facing you</span></p>`;
+  $('readyHelp').textContent = note || (cubes.length > 1 ? `Your scan fits ${cubes.length} cubes. This is number ${pick + 1}. If yours looks different, see the next one.` : 'Check that your cube matches the picture. Keep holding it this way for the whole solve.');
+}
+$('begin').onclick = () => openPlay('');
+$('differs').onclick = () => {
+  if (pick + 1 < cubes.length) { pick++; return drawReady(); }
+  if (cubes.length > 1) { pick = 0; drawReady(); }
+  openReview(shot ? 'Compare each picture with the colors beside it and fix any that differ.' : 'Compare the stickers with your cube and fix any that differ.');
 };
 
 /* ---------- player ---------- */
 const STEPS = {
-  orient: ['Turn white to the bottom', 'Move the whole cube, not a layer. From here on, keep holding it this way.'],
+  orient: ['Hold white side down', 'This only changes how you hold the cube. No layer turns.'],
   daisy: ['Make a daisy', 'Bring the four white edges up around the yellow center, like petals.'],
   cross: ['Build the white cross', "Match each petal's side color to its center, then turn that side twice to send the petal down."],
   corners: ['Place the white corners', 'Park a corner above its home, then repeat the same four turns until it drops in the right way round.'],
@@ -346,8 +358,8 @@ const scrambled = () => Cube.applyMoves(Cube.solvedState(CENTERS), Cube.randomSc
 function goHome() { show('home'); cube.paint(scrambled()); cube.look(-28, -36, true); }
 $('goCam').onclick = () => beginScan('camera');
 $('goPhoto').onclick = () => beginScan('photo');
-$('goHand').onclick = () => { facelets = FACES.flatMap(f => Array.from({ length: 9 }, (_, i) => i === 4 ? CENTERS[f] : '?')); openReview(); };
-$('goDemo').onclick = () => { facelets = scrambled(); openPlay(''); };
+$('goHand').onclick = () => { shot = null; facelets = FACES.flatMap(f => Array.from({ length: 9 }, (_, i) => i === 4 ? CENTERS[f] : '?')); openReview(); };
+$('goDemo').onclick = () => { shot = null; openReady([scrambled()], true); };
 $('restart1').onclick = $('restart2').onclick = goHome;
 
 const hot = window.claude && window.claude.hot;
@@ -355,7 +367,7 @@ function start(d) {
   goHome();
   if (d && Array.isArray(d.facelets) && d.facelets.length === 54) {
     facelets = d.facelets;
-    if (d.view === 'review') openReview(); else if (d.view === 'play' && trySolve(facelets)) openPlay('', d.pos | 0);
+    if (d.view === 'review') openReview(); else if (d.view === 'ready' && trySolve(facelets)) openReady([facelets]); else if (d.view === 'play' && trySolve(facelets)) openPlay('', d.pos | 0);
   }
 }
 if (hot && hot.snapshot) hot.snapshot(() => ({ view, facelets, pos }));

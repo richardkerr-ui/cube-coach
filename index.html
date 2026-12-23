@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Cube coach</title>
-<meta name="claude:search" content="A Rubik's Cube solver that teaches as it goes. Scan the six sides with a camera or photos, fix any sticker by tapping, then follow a beginner layer by layer solution or an advanced one of about 20 turns on an animated 3D cube. Blue stage with a draggable cube, move by move controls and plain language instructions. Also known as a 3x3 magic cube solver or speedcube tutor.">
+<meta name="claude:search" content="A Rubik's Cube solver that teaches as it goes. Show each side to the camera in turn, any way up, fix any sticker by tapping, then follow a beginner layer by layer solution or an advanced one of about 20 turns on an animated 3D cube. Blue stage with a draggable cube, move by move controls and plain language instructions. Also known as a 3x3 magic cube solver or speedcube tutor.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -14,7 +14,7 @@
 <section class="panel">
   <div class="view" id="home">
     <h1>Solve your cube, one turn at a time</h1>
-    <p>Show me all six sides and I'll walk you through the solution. Learn the beginner method stage by stage, or follow an advanced route of about 20 turns.</p>
+    <p>Show the camera all six sides and I'll walk you through the solution. Learn the beginner method stage by stage, or follow an advanced route of about 20 turns.</p>
     <div class="col">
       <button class="main" id="goCam">Scan with camera</button>
       <button id="goPhoto">Use photos</button>
@@ -26,25 +26,31 @@
 
   <div class="view" id="scan" hidden>
     <h2 id="scanTitle"></h2>
-    <p id="scanHint"></p>
+    <p id="scanHint">Any way up is fine.</p>
     <p id="scanMsg" class="msg" role="status" hidden></p>
     <div id="finder"><canvas id="view" width="480" height="480"></canvas><div id="grid"></div>
-      <label id="pick" for="file">Take or choose a photo<input type="file" id="file" accept="image/*"></label></div>
+      <label id="pick" for="file">Take or choose a photo<input type="file" id="file" accept="image/*"></label>
+      <p id="live" role="status"></p></div>
     <div id="zoomRow" hidden><label for="zoom">Zoom</label><input type="range" id="zoom" min="1" max="5" step="0.01" value="1"><label class="btn" for="file">Change photo</label></div>
-    <div class="row">
-      <button id="scanBack">Back</button>
-      <button class="main" id="capture">Capture this side</button>
-    </div>
+    <div id="tray" role="group" aria-label="Sides"></div>
+    <div class="row"><button id="scanBack">Cancel</button><button class="main" id="capture">Capture now</button></div>
     <button class="link" id="swapMode"></button>
   </div>
 
   <div class="view" id="review" hidden>
     <h2>Check the colors</h2>
-    <p>Pick a color, then tap any sticker that's wrong. Red and orange are the ones to watch.</p>
-    <div id="palette" role="group" aria-label="Color to paint"></div>
-    <div id="net"></div>
+    <p id="reviewHelp"></p>
     <p id="reviewMsg" class="msg" role="alert" hidden></p>
-    <div class="row"><button id="restart1">Start over</button><button class="main" id="solve">Solve it</button></div>
+    <div id="palette" role="group" aria-label="Color to paint"></div>
+    <div id="net"></div><div id="cards"></div>
+    <div class="row"><button id="restart1">Start over</button><button class="main" id="solve">Continue</button></div>
+  </div>
+
+  <div class="view" id="ready" hidden>
+    <h2>Hold your cube like this</h2>
+    <div id="holdBox"></div>
+    <p id="readyHelp"></p>
+    <div class="col"><button class="main" id="begin">Start solving</button><button id="differs">Mine looks different</button></div>
   </div>
 
   <div class="view" id="play" hidden>
@@ -66,6 +72,7 @@
 </main>
 <script src="cube.js"></script>
 <script src="fast.js"></script>
+<script src="scan.js"></script>
 <script src="cube3d.js"></script>
 <script src="app.js"></script>
 </body></html>
