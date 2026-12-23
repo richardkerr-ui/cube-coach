@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Cube coach</title>
+<meta name="claude:search" content="A Rubik's Cube solver that teaches as it goes. Scan the six sides with a camera or photos, fix any sticker by tapping, then follow a beginner layer by layer solution or an advanced one of about 20 turns on an animated 3D cube. Blue stage with a draggable cube, move by move controls and plain language instructions. Also known as a 3x3 magic cube solver or speedcube tutor.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head><body data-view="home">
+<main>
+<section class="stage" aria-label="3D cube">
+  <div id="cube"></div>
+  <p id="stageNote">Drag to look around</p>
+</section>
+<section class="panel">
+  <div class="view" id="home">
+    <h1>Solve your cube, one turn at a time</h1>
+    <p>Show me all six sides and I'll walk you through the solution. Learn the beginner method stage by stage, or follow an advanced route of about 20 turns.</p>
+    <div class="col">
+      <button class="main" id="goCam">Scan with camera</button>
+      <button id="goPhoto">Use photos</button>
+      <button id="goHand">Enter colors by hand</button>
+      <button id="goDemo">Try a scrambled cube</button>
+    </div>
+    <p class="small">Images stay on this device. If the page reloads after you allow the camera, press Scan again.</p>
+  </div>
+
+  <div class="view" id="scan" hidden>
+    <h2 id="scanTitle"></h2>
+    <p id="scanHint"></p>
+    <p id="scanMsg" class="msg" role="status" hidden></p>
+    <div id="finder"><canvas id="view" width="480" height="480"></canvas><div id="grid"></div>
+      <label id="pick" for="file">Take or choose a photo<input type="file" id="file" accept="image/*"></label></div>
+    <div id="zoomRow" hidden><label for="zoom">Zoom</label><input type="range" id="zoom" min="1" max="5" step="0.01" value="1"><label class="btn" for="file">Change photo</label></div>
+    <div class="row">
+      <button id="scanBack">Back</button>
+      <button class="main" id="capture">Capture this side</button>
+    </div>
+    <button class="link" id="swapMode"></button>
+  </div>
+
+  <div class="view" id="review" hidden>
+    <h2>Check the colors</h2>
+    <p>Pick a color, then tap any sticker that's wrong. Red and orange are the ones to watch.</p>
+    <div id="palette" role="group" aria-label="Color to paint"></div>
+    <div id="net"></div>
+    <p id="reviewMsg" class="msg" role="alert" hidden></p>
+    <div class="row"><button id="restart1">Start over</button><button class="main" id="solve">Solve it</button></div>
+  </div>
+
+  <div class="view" id="play" hidden>
+    <div id="method" role="group" aria-label="Solving method"><button id="easy">Beginner</button><button id="fast">Advanced</button></div>
+    <p id="advNote" class="msg" hidden><b>This won't teach you to solve a cube.</b> It's a route only a computer could plan. To learn, choose Beginner.</p>
+    <p id="playNote" class="msg" hidden></p>
+    <h2 id="stepTitle"></h2>
+    <p id="stepWhy"></p>
+    <div id="move"><b id="moveCode"></b><span id="moveText" aria-live="polite"></span></div>
+    <div id="chips"></div>
+    <div class="row controls">
+      <button id="prev">Previous</button><button id="auto">Play</button><button class="main" id="next">Next turn</button>
+    </div>
+    <div class="between"><span id="count"></span><label for="speed">Speed <select id="speed"><option value="1100">Slow</option><option value="650" selected>Normal</option><option value="260">Fast</option></select></label></div>
+    <ol id="steps"></ol>
+    <button class="link" id="restart2">Solve another cube</button>
+  </div>
+</section>
+</main>
+<script src="cube.js"></script>
+<script src="fast.js"></script>
+<script src="cube3d.js"></script>
+<script src="app.js"></script>
+</body></html>
