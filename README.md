@@ -20,3 +20,7 @@ Then open http://localhost:8000. The camera needs localhost or HTTPS.
 - `scan.js`: reads sticker colors and works out how the six sides fit together
 - `cube3d.js`: animated 3D cube
 - `app.js`: scanning, color check and player
+
+## Updating
+
+Raise the `?v=` number on every link in `index.html` with each release. Browsers keep files for a few minutes, and the number stops them mixing old and new ones.

@@ -4,6 +4,8 @@ const NAMES = { W: 'white', Y: 'yellow', R: 'red', O: 'orange', B: 'blue', G: 'g
 const LETTERS = Object.keys(NAMES), FACES = Cube.FACES;
 const CENTERS = { U: 'W', R: 'R', F: 'G', D: 'Y', L: 'O', B: 'B' };
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
+// index.html loads every file with the same ?v=, so browsers never mix old and new copies
+const VERSION = new URL(document.currentScript.src).search;
 const cube = new Cube3D($('cube'));
 let view = 'home', facelets = null, brush = 'W';
 const swatch = k => `<i class="sw" style="--c:${COLORS[k]}"></i>`;
@@ -254,7 +256,7 @@ function fastSolve(st) {
     const giveUp = () => { if (worker) worker.terminate(); worker = false; here().then(done, fail); };
     const timer = setTimeout(giveUp, 10000);
     try {
-      worker = worker || new Worker('fast-worker.js');
+      worker = worker || new Worker('fast-worker.js' + VERSION);
       worker.onerror = () => { clearTimeout(timer); giveUp(); };
       worker.onmessage = e => { if (e.data.id !== id) return; clearTimeout(timer); e.data.steps ? done(e.data.steps) : fail(new Error(e.data.error)); };
       worker.postMessage({ id, st });
